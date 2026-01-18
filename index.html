@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>原生 BarcodeDetector 掃描</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            padding: 10px;
+        }
+        video {
+            width: 100%;
+            max-width: 420px;
+            margin: auto;
+            display: none;
+        }
+        button {
+            font-size: 18px;
+            padding: 10px 20px;
+            margin: 5px;
+        }
+        table {
+            width: 100%;
+            max-width: 600px;
+            margin: 15px auto;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+        th, td {
+            border: 1px solid #ccc;
+            padding: 6px;
+            word-break: break-all;
+        }
+        th {
+            background-color: #f2f2f2;
+        }
+    </style>
+</head>
+<body>
+
+<h2>📷 原生 BarcodeDetector 掃描</h2>
+
+<button id="startBtn">開始掃描</button>
+
+<video id="video" autoplay playsinline></video>
+
+<table>
+    <thead>
+        <tr>
+            <th>#</th>
+            <th>掃描內容</th>
+            <th>類型</th>
+            <th>時間</th>
+        </tr>
+    </thead>
+    <tbody id="resultTable"></tbody>
+</table>
+
+<script>
+    let stream;
+    let detector;
+    let scanning = false;
+    let count = 0;
+
+    document.getElementById("startBtn").addEventListener("click", async () => {
+        if (scanning) return;
+
+        if (!("BarcodeDetector" in window)) {
+            alert("此瀏覽器不支援 BarcodeDetector API");
+            return;
+        }
+
+        scanning = true;
+
+        detector = new BarcodeDetector({
+            formats: [
+                "qr_code",
+                "code_128",
+                "ean_13",
+                "ean_8",
+                "upc_a",
+                "upc_e",
+                "code_39"
+            ]
+        });
+
+        stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "environment" }
+        });
+
+        const video = document.getElementById("video");
+        video.srcObject = stream;
+        video.style.display = "block";
+
+        scanLoop();
+    });
+
+    async function scanLoop() {
+        if (!scanning) return;
+
+        try {
+            const video = document.getElementById("video");
+            const barcodes = await detector.detect(video);
+
+            if (barcodes.length > 0) {
+                const code = barcodes[0];
+
+                count++;
+
+                const row = `
+                    <tr>
+                        <td>${count}</td>
+                        <td>${code.rawValue}</td>
+                        <td>${code.format}</td>
+                        <td>${new Date().toLocaleTimeString()}</td>
+                    </tr>
+                `;
+
+                document.getElementById("resultTable")
+                    .insertAdjacentHTML("beforeend", row);
+
+                // ⭐ 掃描完成 → 關閉相機
+                stopScan();
+                return;
+            }
+        } catch (e) {
+            console.error(e);
+        }
+
+        requestAnimationFrame(scanLoop);
+    }
+
+    function stopScan() {
+        scanning = false;
+
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+            stream = null;
+        }
+
+        const video = document.getElementById("video");
+        video.style.display = "none";
+    }
+</script>
+
+</body>
+</html>
