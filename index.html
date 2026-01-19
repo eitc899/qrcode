@@ -1,149 +1,111 @@
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
-    <meta charset="UTF-8">
-    <title>原生 BarcodeDetector 掃描</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="UTF-8">
+<title>高速掃描（自動相容）</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            text-align: center;
-            padding: 10px;
-        }
-        video {
-            width: 100%;
-            max-width: 420px;
-            margin: auto;
-            display: none;
-        }
-        button {
-            font-size: 18px;
-            padding: 10px 20px;
-            margin: 5px;
-        }
-        table {
-            width: 100%;
-            max-width: 600px;
-            margin: 15px auto;
-            border-collapse: collapse;
-            font-size: 14px;
-        }
-        th, td {
-            border: 1px solid #ccc;
-            padding: 6px;
-            word-break: break-all;
-        }
-        th {
-            background-color: #f2f2f2;
-        }
-    </style>
+<style>
+video { width: 100%; max-width: 420px; display: none; }
+#reader { width: 100%; max-width: 420px; margin: auto; display: none; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+th, td { border: 1px solid #ccc; padding: 6px; word-break: break-all; }
+</style>
+
+<!-- fallback：html5-qrcode（非 unpkg） -->
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 </head>
 <body>
 
-<h2>📷 原生 BarcodeDetector 掃描</h2>
-
-<button id="startBtn">開始掃描</button>
+<h3>📷 條碼 / QR 掃描</h3>
+<button onclick="startScan()">開始掃描</button>
 
 <video id="video" autoplay playsinline></video>
+<div id="reader"></div>
 
 <table>
-    <thead>
-        <tr>
-            <th>#</th>
-            <th>掃描內容</th>
-            <th>類型</th>
-            <th>時間</th>
-        </tr>
-    </thead>
-    <tbody id="resultTable"></tbody>
+<thead>
+<tr><th>#</th><th>內容</th><th>類型</th><th>時間</th></tr>
+</thead>
+<tbody id="list"></tbody>
 </table>
 
 <script>
-    let stream;
-    let detector;
-    let scanning = false;
-    let count = 0;
+let count = 0;
+let stream;
+let detector;
+let html5Qr;
 
-    document.getElementById("startBtn").addEventListener("click", async () => {
-        if (scanning) return;
+function addRow(value, type) {
+  count++;
+  document.getElementById("list").insertAdjacentHTML("beforeend", `
+    <tr>
+      <td>${count}</td>
+      <td>${value}</td>
+      <td>${type}</td>
+      <td>${new Date().toLocaleTimeString()}</td>
+    </tr>
+  `);
+}
 
-        if (!("BarcodeDetector" in window)) {
-            alert("此瀏覽器不支援 BarcodeDetector API");
-            return;
-        }
+/* ⭐ 主入口 */
+async function startScan() {
 
-        scanning = true;
+  // ✅ 原生 BarcodeDetector
+  if ('BarcodeDetector' in window) {
+    startNative();
+  } else {
+    startFallback();
+  }
+}
 
-        detector = new BarcodeDetector({
-            formats: [
-                "qr_code",
-                "code_128",
-                "ean_13",
-                "ean_8",
-                "upc_a",
-                "upc_e",
-                "code_39"
-            ]
-        });
+/* ================= 原生 ================= */
+async function startNative() {
 
-        stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: "environment" }
-        });
+  detector = new BarcodeDetector({ formats: ['qr_code'] });
 
-        const video = document.getElementById("video");
-        video.srcObject = stream;
-        video.style.display = "block";
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: "environment" }
+  });
 
-        scanLoop();
-    });
+  const video = document.getElementById("video");
+  video.srcObject = stream;
+  video.style.display = "block";
 
-    async function scanLoop() {
-        if (!scanning) return;
-
-        try {
-            const video = document.getElementById("video");
-            const barcodes = await detector.detect(video);
-
-            if (barcodes.length > 0) {
-                const code = barcodes[0];
-
-                count++;
-
-                const row = `
-                    <tr>
-                        <td>${count}</td>
-                        <td>${code.rawValue}</td>
-                        <td>${code.format}</td>
-                        <td>${new Date().toLocaleTimeString()}</td>
-                    </tr>
-                `;
-
-                document.getElementById("resultTable")
-                    .insertAdjacentHTML("beforeend", row);
-
-                // ⭐ 掃描完成 → 關閉相機
-                stopScan();
-                return;
-            }
-        } catch (e) {
-            console.error(e);
-        }
-
-        requestAnimationFrame(scanLoop);
+  async function scan() {
+    const codes = await detector.detect(video);
+    if (codes.length > 0) {
+      addRow(codes[0].rawValue, codes[0].format);
+      stopNative();
+      return;
     }
+    requestAnimationFrame(scan);
+  }
+  scan();
+}
 
-    function stopScan() {
-        scanning = false;
+function stopNative() {
+  stream.getTracks().forEach(t => t.stop());
+  document.getElementById("video").style.display = "none";
+}
 
-        if (stream) {
-            stream.getTracks().forEach(track => track.stop());
-            stream = null;
-        }
+/* ================= fallback ================= */
+function startFallback() {
 
-        const video = document.getElementById("video");
-        video.style.display = "none";
+  document.getElementById("reader").style.display = "block";
+
+  html5Qr = new Html5Qrcode("reader");
+
+  html5Qr.start(
+    { facingMode: "environment" },
+    { fps: 20, qrbox: 250 },
+    (text) => {
+      addRow(text, "qr_code");
+      html5Qr.stop();
+      document.getElementById("reader").style.display = "none";
     }
+  );
+}
 </script>
 
 </body>
